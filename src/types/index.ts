@@ -105,6 +105,9 @@ export interface DailyTask {
   projectName: string;
   title: string;
   status: DailyTaskStatus;
+  createdByUserId?: number;
+  createdByName?: string;
+  createdByRole?: string;
   createdAt: string;
 }
 

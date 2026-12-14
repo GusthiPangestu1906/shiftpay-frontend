@@ -9,6 +9,7 @@ import {
   Plus,
   Search,
   Trash2,
+  UserCheck,
   X,
 } from "lucide-react";
 import { authService } from "../services/auth.service";
@@ -29,6 +30,12 @@ const STATUS_STYLE: Record<DailyTaskStatus, string> = {
   Done: "bg-emerald-50 text-emerald-600 hover:bg-emerald-100",
 };
 
+const READONLY_STATUS_STYLE: Record<DailyTaskStatus, string> = {
+  Todo: "bg-slate-100 text-slate-600",
+  "In Progress": "bg-amber-50 text-amber-600",
+  Done: "bg-emerald-50 text-emerald-600",
+};
+
 function parseBulkLines(raw: string): string[] {
   return raw
     .split(/\r?\n/)
@@ -44,18 +51,17 @@ export default function BacklogPage() {
   const [date, setDate] = useState(today);
   const [filterEmpId, setFilterEmpId] = useState<number>(0);
   const [search, setSearch] = useState("");
-
-  const [targetEmpId, setTargetEmpId] = useState<number>(0);
-  const [projectName, setProjectName] = useState("");
-  const [title, setTitle] = useState("");
   const [error, setError] = useState("");
 
-  // Bulk Add Modal state
-  const [isBulkOpen, setIsBulkOpen] = useState(false);
-  const [bulkProject, setBulkProject] = useState("");
+  // Unified Add / Bulk Add Modal state
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<"single" | "bulk">("single");
+  const [targetEmpId, setTargetEmpId] = useState<number>(0);
+  const [modalProject, setModalProject] = useState("");
+  const [modalTitle, setModalTitle] = useState("");
   const [bulkText, setBulkText] = useState("");
-  const [bulkError, setBulkError] = useState("");
-  const [bulkSaving, setBulkSaving] = useState(false);
+  const [modalError, setModalError] = useState("");
+  const [modalSaving, setModalSaving] = useState(false);
 
   // Quick inline add inside an existing project card
   const [inlineProject, setInlineProject] = useState<string | null>(null);
@@ -101,77 +107,74 @@ export default function BacklogPage() {
     if (user) loadTasks();
   }, [user, loadTasks]);
 
-  const activeEmpId = canManageAll ? targetEmpId : user?.employeeId ?? 0;
+  const projectSuggestions = Array.from(new Set(tasks.map((t) => t.projectName))).sort();
   const bulkLines = parseBulkLines(bulkText);
+  const resolvedEmpId = canManageAll
+    ? filterEmpId > 0
+      ? filterEmpId
+      : targetEmpId
+    : user?.employeeId ?? 0;
 
-  async function handleSingleSubmit(e: FormEvent) {
-    e.preventDefault();
-    setError("");
-    if (activeEmpId <= 0) {
-      setError("No employee profile linked to assign tasks.");
-      return;
+  function openAddModal(mode: "single" | "bulk") {
+    setModalMode(mode);
+    setModalError("");
+    if (canManageAll && filterEmpId > 0) {
+      setTargetEmpId(filterEmpId);
     }
-
-    try {
-      await taskService.create({
-        employeeId: activeEmpId,
-        projectName,
-        title,
-        date,
-      });
-      setTitle("");
-      loadTasks();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to add task");
-    }
-  }
-
-  function openBulkModal() {
-    setBulkError("");
-    setBulkProject(projectName || projectSuggestions[0] || "");
+    setModalProject((prev) => prev || projectSuggestions[0] || "");
+    setModalTitle("");
     setBulkText("");
-    setIsBulkOpen(true);
+    setIsAddOpen(true);
   }
 
-  async function handleBulkSubmit(e: FormEvent) {
+  async function handleModalSubmit(e: FormEvent) {
     e.preventDefault();
-    setBulkError("");
-    if (activeEmpId <= 0) {
-      setBulkError("No employee profile linked to assign tasks.");
-      return;
-    }
-    if (bulkLines.length === 0) {
-      setBulkError("Enter at least one task line.");
+    setModalError("");
+    const empId = canManageAll ? targetEmpId : user?.employeeId ?? 0;
+    if (empId <= 0) {
+      setModalError("No employee profile linked to assign tasks.");
       return;
     }
 
-    setBulkSaving(true);
+    if (modalMode === "bulk" && bulkLines.length === 0) {
+      setModalError("Enter at least one task line.");
+      return;
+    }
+
+    setModalSaving(true);
     try {
-      await taskService.createBulk({
-        employeeId: activeEmpId,
-        projectName: bulkProject,
-        titles: bulkLines,
-        date,
-      });
-      setProjectName(bulkProject.trim());
-      setBulkText("");
-      setIsBulkOpen(false);
+      if (modalMode === "bulk") {
+        await taskService.createBulk({
+          employeeId: empId,
+          projectName: modalProject,
+          titles: bulkLines,
+          date,
+        });
+      } else {
+        await taskService.create({
+          employeeId: empId,
+          projectName: modalProject,
+          title: modalTitle,
+          date,
+        });
+      }
+      setIsAddOpen(false);
       loadTasks();
     } catch (err) {
-      setBulkError(err instanceof Error ? err.message : "Failed to save bulk tasks");
+      setModalError(err instanceof Error ? err.message : "Failed to save backlog task(s)");
     } finally {
-      setBulkSaving(false);
+      setModalSaving(false);
     }
   }
 
   async function handleInlineAdd(e: FormEvent, project: string) {
     e.preventDefault();
     setError("");
-    if (activeEmpId <= 0 || !inlineTitle.trim()) return;
+    if (resolvedEmpId <= 0 || !inlineTitle.trim()) return;
 
     try {
       await taskService.create({
-        employeeId: activeEmpId,
+        employeeId: resolvedEmpId,
         projectName: project,
         title: inlineTitle,
         date,
@@ -205,7 +208,6 @@ export default function BacklogPage() {
 
   const inProgressCount = tasks.filter((t) => t.status === "In Progress").length;
   const doneCount = tasks.filter((t) => t.status === "Done").length;
-  const projectSuggestions = Array.from(new Set(tasks.map((t) => t.projectName))).sort();
 
   const filtered = search.trim()
     ? tasks.filter((t) => {
@@ -234,6 +236,8 @@ export default function BacklogPage() {
     return <Circle className="w-3.5 h-3.5" />;
   }
 
+  const canAssign = canEdit && (canManageAll ? employees.length > 0 : Boolean(user?.employeeId));
+
   return (
     <div className="p-6 lg:p-8 space-y-6">
       {/* Header Banner */}
@@ -247,7 +251,7 @@ export default function BacklogPage() {
             <h2 className="text-2xl font-bold text-slate-800">Daily Work Backlog</h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {canManageAll
-                ? "Group daily deliverables by project and review employee output alongside shift hours."
+                ? "Assign daily tasks per project to employees — only the assigned employee can update progress."
                 : "Organize today's tasks per project, add multiple backlog lines at once, and track progress."}
             </p>
           </div>
@@ -276,148 +280,86 @@ export default function BacklogPage() {
         <BacklogIllustration className="w-48 h-32 shrink-0" />
       </div>
 
-      {/* Toolbar & Single-Line Quick Add */}
-      <div className="bg-white border border-slate-100 rounded-2xl shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            {!canManageAll && (
-              <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#f5f7fc] border border-slate-200 text-xs font-semibold text-slate-700">
-                <Lock className="w-3.5 h-3.5 text-[#4353e8]" />
-                {user?.name || "My Backlog"}
-              </div>
-            )}
-            {canManageAll && employees.length > 0 && (
-              <select
-                value={filterEmpId}
-                onChange={(e) => setFilterEmpId(Number(e.target.value))}
-                className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 min-w-44 focus:outline-none focus:border-[#4353e8]"
-              >
-                <option value={0}>All Employees</option>
-                {employees.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.name} — {e.position}
-                  </option>
-                ))}
-              </select>
-            )}
+      {/* Single Clean Toolbar Card */}
+      <div className="bg-white border border-slate-100 rounded-2xl p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {!canManageAll && (
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#f5f7fc] border border-slate-200 text-xs font-semibold text-slate-700">
+              <Lock className="w-3.5 h-3.5 text-[#4353e8]" />
+              {user?.name || "My Backlog"}
+            </div>
+          )}
+          {canManageAll && employees.length > 0 && (
+            <select
+              value={filterEmpId}
+              onChange={(e) => setFilterEmpId(Number(e.target.value))}
+              className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 min-w-48 focus:outline-none focus:border-[#4353e8]"
+            >
+              <option value={0}>All Employees</option>
+              {employees.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name} — {e.position}
+                </option>
+              ))}
+            </select>
+          )}
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#4353e8]"
+          />
+          {date !== today && (
+            <button
+              type="button"
+              onClick={() => setDate(today)}
+              className="px-3 py-2 rounded-xl bg-[#eef0fd] text-[#4353e8] text-xs font-semibold hover:bg-indigo-100 transition"
+            >
+              Today
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 focus:outline-none focus:border-[#4353e8]"
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search project or task..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-[#4353e8]"
             />
-            {date !== today && (
-              <button
-                type="button"
-                onClick={() => setDate(today)}
-                className="px-3 py-2 rounded-xl bg-[#eef0fd] text-[#4353e8] text-xs font-semibold hover:bg-indigo-100 transition"
-              >
-                Today
-              </button>
-            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 sm:w-56">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search project or task..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-[#4353e8]"
-              />
-            </div>
-
-            {canEdit && (canManageAll ? employees.length > 0 : Boolean(user?.employeeId)) && (
+          {canAssign && (
+            <>
               <button
                 type="button"
-                onClick={openBulkModal}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#eef0fd] hover:bg-[#4353e8] text-[#4353e8] hover:text-white text-xs font-semibold transition shrink-0"
+                onClick={() => openAddModal("bulk")}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#eef0fd] hover:bg-indigo-100 text-[#4353e8] text-xs font-semibold transition shrink-0"
               >
                 <ListPlus className="w-4 h-4" />
                 Bulk Add
               </button>
-            )}
-          </div>
-        </div>
-
-        {/* Clean Single-Line Add Bar */}
-        {canEdit && (canManageAll ? employees.length > 0 : Boolean(user?.employeeId)) && (
-          <form onSubmit={handleSingleSubmit} className="p-4 bg-[#f8f9fd] space-y-2.5">
-            {error && <p className="text-xs text-rose-600 font-medium">{error}</p>}
-
-            <datalist id="project-suggestions">
-              {projectSuggestions.map((proj) => (
-                <option key={proj} value={proj} />
-              ))}
-            </datalist>
-
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
-              {canManageAll && (
-                <select
-                  value={targetEmpId}
-                  onChange={(e) => setTargetEmpId(Number(e.target.value))}
-                  className="md:col-span-3 px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-[#4353e8]"
-                >
-                  {employees.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              <input
-                type="text"
-                list="project-suggestions"
-                required
-                placeholder="Project name (e.g. ShiftPay UI)"
-                value={projectName}
-                onChange={(e) => setProjectName(e.target.value)}
-                className={`${canManageAll ? "md:col-span-3" : "md:col-span-4"} px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#4353e8]`}
-              />
-
-              <input
-                type="text"
-                required
-                placeholder="Task worked on today..."
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className={`${canManageAll ? "md:col-span-4" : "md:col-span-6"} px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#4353e8]`}
-              />
-
               <button
-                type="submit"
-                className="md:col-span-2 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#4353e8] hover:bg-[#3645cf] text-white text-xs font-semibold shadow-xs transition"
+                type="button"
+                onClick={() => openAddModal("single")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4353e8] hover:bg-[#3645cf] text-white text-xs font-semibold shadow-xs transition shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 Add Task
               </button>
-            </div>
-
-            {projectSuggestions.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-slate-400 mr-1">Quick select project:</span>
-                {projectSuggestions.map((proj) => (
-                  <button
-                    key={proj}
-                    type="button"
-                    onClick={() => setProjectName(proj)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition ${
-                      projectName === proj
-                        ? "bg-[#4353e8] text-white"
-                        : "bg-white border border-slate-200 text-slate-600 hover:border-[#4353e8]/40 hover:text-[#4353e8]"
-                    }`}
-                  >
-                    {proj}
-                  </button>
-                ))}
-              </div>
-            )}
-          </form>
-        )}
+            </>
+          )}
+        </div>
       </div>
+
+      {error && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-medium">
+          {error}
+        </div>
+      )}
 
       {/* Project-Grouped Backlog Cards */}
       {groupedProjects.length > 0 ? (
@@ -458,7 +400,7 @@ export default function BacklogPage() {
                     </div>
                   </div>
 
-                  {canEdit && (canManageAll ? employees.length > 0 : Boolean(user?.employeeId)) && (
+                  {canAssign && (
                     <button
                       type="button"
                       onClick={() => {
@@ -478,6 +420,19 @@ export default function BacklogPage() {
                     onSubmit={(e) => handleInlineAdd(e, project)}
                     className="px-5 py-3 bg-[#f8f9fd] border-b border-slate-100 flex flex-col sm:flex-row gap-2"
                   >
+                    {canManageAll && filterEmpId === 0 && (
+                      <select
+                        value={targetEmpId}
+                        onChange={(e) => setTargetEmpId(Number(e.target.value))}
+                        className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-[#4353e8]"
+                      >
+                        {employees.map((e) => (
+                          <option key={e.id} value={e.id}>
+                            Assign: {e.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <input
                       type="text"
                       autoFocus
@@ -501,6 +456,8 @@ export default function BacklogPage() {
                   {projectTasks.map((task) => {
                     const emp = getEmployee(task.employeeId);
                     const empName = emp?.name || `Employee #${task.employeeId}`;
+                    const isTaskOwner = Boolean(user?.employeeId && user.employeeId === task.employeeId);
+                    const canDeleteTask = isTaskOwner && (!task.createdByUserId || task.createdByUserId === user?.id);
 
                     return (
                       <div
@@ -508,15 +465,25 @@ export default function BacklogPage() {
                         className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#f8f9fd] transition"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => handleCycleStatus(task)}
-                            title="Click to cycle status: Todo -> In Progress -> Done"
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition shrink-0 ${STATUS_STYLE[task.status]}`}
-                          >
-                            {renderStatusIcon(task.status)}
-                            {task.status}
-                          </button>
+                          {isTaskOwner ? (
+                            <button
+                              type="button"
+                              onClick={() => handleCycleStatus(task)}
+                              title="Click to cycle status: Todo -> In Progress -> Done"
+                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition shrink-0 ${STATUS_STYLE[task.status]}`}
+                            >
+                              {renderStatusIcon(task.status)}
+                              {task.status}
+                            </button>
+                          ) : (
+                            <span
+                              title="Read-only: only the assigned employee can update status"
+                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold shrink-0 cursor-default ${READONLY_STATUS_STYLE[task.status]}`}
+                            >
+                              {renderStatusIcon(task.status)}
+                              {task.status}
+                            </span>
+                          )}
 
                           <div className="min-w-0">
                             <p
@@ -526,7 +493,16 @@ export default function BacklogPage() {
                             >
                               {task.title}
                             </p>
-                            <p className="text-[11px] text-slate-400">{task.date}</p>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 mt-0.5">
+                              <span>{task.date}</span>
+                              {task.createdByName && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium">
+                                  <UserCheck className="w-3 h-3 text-[#4353e8]" />
+                                  Added by {task.createdByName}
+                                  {task.createdByRole ? ` (${task.createdByRole})` : ""}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
 
@@ -538,7 +514,7 @@ export default function BacklogPage() {
                             </div>
                           )}
 
-                          {canEdit && (
+                          {canDeleteTask ? (
                             <button
                               type="button"
                               onClick={() => handleDelete(task.id)}
@@ -546,7 +522,11 @@ export default function BacklogPage() {
                             >
                               <Trash2 className="w-3.5 h-3.5" /> Delete
                             </button>
-                          )}
+                          ) : !isTaskOwner ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-medium">
+                              <Lock className="w-3 h-3" /> Read-only
+                            </span>
+                          ) : null}
                         </div>
                       </div>
                     );
@@ -559,50 +539,93 @@ export default function BacklogPage() {
       ) : (
         <div className="bg-white border border-slate-100 rounded-2xl p-10 text-center space-y-3 shadow-xs">
           <p className="text-xs text-slate-400">
-            No daily backlog tasks recorded for {date}. Add a task above or import multiple lines with Bulk Add.
+            No daily backlog tasks recorded for {date}. Start by adding a task or importing multiple lines with Bulk Add.
           </p>
-          {canEdit && (canManageAll ? employees.length > 0 : Boolean(user?.employeeId)) && (
-            <button
-              type="button"
-              onClick={openBulkModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4353e8] hover:bg-[#3645cf] text-white text-xs font-semibold transition"
-            >
-              <ListPlus className="w-4 h-4" />
-              Bulk Add Tasks
-            </button>
+          {canAssign && (
+            <div className="flex items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => openAddModal("single")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4353e8] hover:bg-[#3645cf] text-white text-xs font-semibold transition"
+              >
+                <Plus className="w-4 h-4" />
+                Add First Task
+              </button>
+              <button
+                type="button"
+                onClick={() => openAddModal("bulk")}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#eef0fd] hover:bg-indigo-100 text-[#4353e8] text-xs font-semibold transition"
+              >
+                <ListPlus className="w-4 h-4" />
+                Bulk Add
+              </button>
+            </div>
           )}
         </div>
       )}
 
-      {/* Clean Bulk Add Modal */}
-      {isBulkOpen && (
+      {/* Unified Add / Bulk Add Modal */}
+      {isAddOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
           <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-100 shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
               <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                <ListPlus className="w-4 h-4 text-[#4353e8]" />
-                Bulk Add Backlog Tasks
+                {modalMode === "bulk" ? (
+                  <ListPlus className="w-4 h-4 text-[#4353e8]" />
+                ) : (
+                  <Plus className="w-4 h-4 text-[#4353e8]" />
+                )}
+                {modalMode === "bulk" ? "Bulk Add Backlog Tasks" : "Add Backlog Task"}
               </h3>
-              <button
-                type="button"
-                onClick={() => setIsBulkOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
+
+              <div className="flex items-center gap-2">
+                <div className="inline-flex p-0.5 rounded-lg bg-slate-100 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setModalMode("single")}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition ${
+                      modalMode === "single" ? "bg-white text-[#4353e8] shadow-xs" : "text-slate-500"
+                    }`}
+                  >
+                    Single
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalMode("bulk")}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition ${
+                      modalMode === "bulk" ? "bg-white text-[#4353e8] shadow-xs" : "text-slate-500"
+                    }`}
+                  >
+                    Bulk
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAddOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            <form onSubmit={handleBulkSubmit} className="p-6 space-y-4">
-              {bulkError && (
+            <form onSubmit={handleModalSubmit} className="p-6 space-y-4">
+              {modalError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-medium">
-                  {bulkError}
+                  {modalError}
                 </div>
               )}
+
+              <datalist id="project-suggestions">
+                {projectSuggestions.map((proj) => (
+                  <option key={proj} value={proj} />
+                ))}
+              </datalist>
 
               <div className={`grid gap-3 ${canManageAll ? "grid-cols-2" : "grid-cols-1"}`}>
                 {canManageAll && (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">Employee</label>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">Assign To</label>
                     <select
                       value={targetEmpId}
                       onChange={(e) => setTargetEmpId(Number(e.target.value))}
@@ -636,8 +659,8 @@ export default function BacklogPage() {
                   required
                   autoFocus
                   placeholder="e.g. ShiftPay UI"
-                  value={bulkProject}
-                  onChange={(e) => setBulkProject(e.target.value)}
+                  value={modalProject}
+                  onChange={(e) => setModalProject(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 focus:outline-none focus:border-[#4353e8]"
                 />
                 {projectSuggestions.length > 0 && (
@@ -646,9 +669,9 @@ export default function BacklogPage() {
                       <button
                         key={proj}
                         type="button"
-                        onClick={() => setBulkProject(proj)}
+                        onClick={() => setModalProject(proj)}
                         className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition ${
-                          bulkProject === proj
+                          modalProject === proj
                             ? "bg-[#4353e8] text-white"
                             : "bg-slate-100 text-slate-600 hover:bg-indigo-50 hover:text-[#4353e8]"
                         }`}
@@ -660,44 +683,60 @@ export default function BacklogPage() {
                 )}
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-semibold text-slate-600">
-                    Backlog Tasks (one per line)
-                  </label>
-                  <span className="text-[11px] font-semibold text-[#4353e8]">
-                    {bulkLines.length} {bulkLines.length === 1 ? "task" : "tasks"} ready
-                  </span>
+              {modalMode === "single" ? (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">Task Description</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="What needs to be worked on today?"
+                    value={modalTitle}
+                    onChange={(e) => setModalTitle(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 focus:outline-none focus:border-[#4353e8]"
+                  />
                 </div>
-                <textarea
-                  rows={6}
-                  required
-                  placeholder={"Setup split-card login UI\nConnect PostgreSQL database\nVerify RBAC endpoints"}
-                  value={bulkText}
-                  onChange={(e) => setBulkText(e.target.value)}
-                  className="w-full px-3.5 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 leading-relaxed focus:outline-none focus:bg-white focus:border-[#4353e8] resize-none"
-                />
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Tip: Bullet prefixes like <code>-</code> or <code>1.</code> are automatically cleaned.
-                </p>
-              </div>
+              ) : (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-semibold text-slate-600">
+                      Backlog Tasks (one per line)
+                    </label>
+                    <span className="text-[11px] font-semibold text-[#4353e8]">
+                      {bulkLines.length} {bulkLines.length === 1 ? "task" : "tasks"} ready
+                    </span>
+                  </div>
+                  <textarea
+                    rows={6}
+                    required
+                    placeholder={"Setup split-card login UI\nConnect PostgreSQL database\nVerify RBAC endpoints"}
+                    value={bulkText}
+                    onChange={(e) => setBulkText(e.target.value)}
+                    className="w-full px-3.5 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 leading-relaxed focus:outline-none focus:bg-white focus:border-[#4353e8] resize-none"
+                  />
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Tip: Bullet prefixes like <code>-</code> or <code>1.</code> are automatically cleaned.
+                  </p>
+                </div>
+              )}
 
               <div className="pt-2 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setIsBulkOpen(false)}
+                  onClick={() => setIsAddOpen(false)}
                   className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold transition"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={bulkSaving || bulkLines.length === 0}
+                  disabled={modalSaving || (modalMode === "bulk" && bulkLines.length === 0)}
                   className="px-5 py-2.5 rounded-xl bg-[#4353e8] hover:bg-[#3645cf] text-white text-xs font-semibold shadow-xs transition disabled:opacity-50"
                 >
-                  {bulkSaving
+                  {modalSaving
                     ? "Saving..."
-                    : `Save ${bulkLines.length || ""} ${bulkLines.length === 1 ? "Task" : "Tasks"}`}
+                    : modalMode === "bulk"
+                    ? `Save ${bulkLines.length || ""} ${bulkLines.length === 1 ? "Task" : "Tasks"}`
+                    : "Save Task"}
                 </button>
               </div>
             </form>
