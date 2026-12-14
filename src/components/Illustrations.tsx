@@ -3,6 +3,7 @@ import teamPeopleSvg from "../assets/team-people.svg";
 import attendanceTimeSvg from "../assets/attendance-time.svg";
 import payrollCalcSvg from "../assets/payroll-calc.svg";
 import financeCashflowSvg from "../assets/finance-cashflow.svg";
+import dailyBacklogSvg from "../assets/daily-backlog.svg";
 
 interface IllustrationProps {
   className?: string;
@@ -53,6 +54,16 @@ export function FinanceIllustration({ className = "w-52 h-32" }: IllustrationPro
     <img
       src={financeCashflowSvg}
       alt="Finance & Cashflow"
+      className={`object-contain select-none ${className}`}
+    />
+  );
+}
+
+export function BacklogIllustration({ className = "w-52 h-32" }: IllustrationProps) {
+  return (
+    <img
+      src={dailyBacklogSvg}
+      alt="Daily Work Backlog"
       className={`object-contain select-none ${className}`}
     />
   );

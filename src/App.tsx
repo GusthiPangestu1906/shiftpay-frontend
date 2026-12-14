@@ -4,6 +4,7 @@ import LoginPage from "./pages/LoginPage";
 import DashboardPage from "./pages/DashboardPage";
 import EmployeesPage from "./pages/EmployeesPage";
 import AttendancePage from "./pages/AttendancePage";
+import BacklogPage from "./pages/BacklogPage";
 import PayrollPage from "./pages/PayrollPage";
 import FinancePage from "./pages/FinancePage";
 import RolesPage from "./pages/RolesPage";
@@ -30,6 +31,7 @@ export default function App() {
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="employees" element={<EmployeesPage />} />
           <Route path="attendance" element={<AttendancePage />} />
+          <Route path="backlog" element={<BacklogPage />} />
           <Route path="payroll" element={<PayrollPage />} />
           <Route path="finance" element={<FinancePage />} />
           <Route path="roles" element={<RolesPage />} />

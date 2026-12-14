@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Users, Clock, Banknote, Wallet, ShieldCheck, LogOut } from "lucide-react";
+import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { LayoutDashboard, Users, Clock, FolderKanban, Banknote, Wallet, ShieldCheck, LogOut } from "lucide-react";
 import { authService } from "../services/auth.service";
 
 const navItems = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, perm: "dashboard:view" },
   { to: "/employees", label: "Employees", icon: Users, perm: "employees:manage" },
   { to: "/attendance", label: "Attendance", icon: Clock, perm: "attendance:manage" },
+  { to: "/backlog", label: "Daily Backlog", icon: FolderKanban, perm: "attendance:manage" },
   { to: "/payroll", label: "Payroll", icon: Banknote, perm: "payroll:calculate" },
-  { to: "/finance", label: "Finance", icon: Wallet, perm: "finance:manage" },
+  { to: "/finance", label: "Payroll Budget", icon: Wallet, perm: "finance:manage" },
   { to: "/roles", label: "Roles & RBAC", icon: ShieldCheck, perm: "roles:manage" },
 ];
 
@@ -32,6 +33,11 @@ export default function Layout() {
   const visibleNav = permissions
     ? navItems.filter((item) => permissions.includes(item.perm))
     : navItems;
+
+  const activeNavItem = navItems.find((item) => item.to === pathname);
+  if (permissions !== null && activeNavItem && !permissions.includes(activeNavItem.perm)) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   return (
     <div className="min-h-screen flex bg-[#f5f7fc] text-slate-800">
