@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Pencil, Trash2, Search, UserPlus, Users, Wallet, Clock, X } from "lucide-react";
+import { Pencil, Trash2, Search, UserPlus, Users, Wallet, Clock, CheckCircle2, Mail, X } from "lucide-react";
 import { employeeService } from "../services/employee.service";
 import { roleService } from "../services/role.service";
 import { EmployeeAvatar, TeamPeopleIllustration } from "../components/Illustrations";
@@ -15,6 +15,7 @@ export default function EmployeesPage() {
 
   const [roleId, setRoleId] = useState<number>(0);
   const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [position, setPosition] = useState("");
   const [hourlyRate, setHourlyRate] = useState("25000");
   const [overtimeRate, setOvertimeRate] = useState("37500");
@@ -48,6 +49,7 @@ export default function EmployeesPage() {
     setError("");
     setEditingId(null);
     setName("");
+    setEmail("");
     const defaultRole = roles.find((r) => !r.isSystem) ?? roles[0];
     if (defaultRole) {
       setRoleId(defaultRole.id);
@@ -64,6 +66,7 @@ export default function EmployeesPage() {
     setEditingId(emp.id);
     setRoleId(emp.roleId);
     setName(emp.name);
+    setEmail(emp.email);
     setPosition(emp.position);
     setHourlyRate(String(emp.hourlyRate));
     setOvertimeRate(String(emp.overtimeRate));
@@ -94,6 +97,7 @@ export default function EmployeesPage() {
     const payload = {
       roleId,
       name,
+      email,
       position,
       hourlyRate: rateNum,
       overtimeRate: Number(overtimeRate),
@@ -122,6 +126,7 @@ export default function EmployeesPage() {
     ? employees.filter(
         (e) =>
           e.name.toLowerCase().includes(search.toLowerCase()) ||
+          e.email.toLowerCase().includes(search.toLowerCase()) ||
           e.position.toLowerCase().includes(search.toLowerCase())
       )
     : employees;
@@ -133,7 +138,7 @@ export default function EmployeesPage() {
 
   return (
     <div className="p-6 lg:p-8 space-y-6">
-      {/* Header Banner with Office Team SVG */}
+      {/* Header Banner */}
       <div className="bg-white border border-slate-100 rounded-2xl p-6 shadow-xs flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="space-y-3">
           <div>
@@ -143,7 +148,7 @@ export default function EmployeesPage() {
             </span>
             <h2 className="text-2xl font-bold text-slate-800">Employee Management</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Assign Master Roles with automatic salary bands, hourly wages, and overtime rates.
+              Register employees with company email and Master Role so they can activate 2FA login accounts.
             </p>
           </div>
 
@@ -180,7 +185,7 @@ export default function EmployeesPage() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name or role..."
+                placeholder="Search name, email, or role..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-[#4353e8]"
               />
             </div>
@@ -200,8 +205,7 @@ export default function EmployeesPage() {
               <th className="py-3.5 px-5">Employee</th>
               <th className="py-3.5 px-4">Role / Position</th>
               <th className="py-3.5 px-4">Hourly Rate</th>
-              <th className="py-3.5 px-4">Overtime Rate</th>
-              <th className="py-3.5 px-4">Work Hours</th>
+              <th className="py-3.5 px-4">Account Status</th>
               <th className="py-3.5 px-5 text-right">Actions</th>
             </tr>
           </thead>
@@ -213,7 +217,9 @@ export default function EmployeesPage() {
                     <EmployeeAvatar name={emp.name} id={emp.id} size="md" />
                     <div>
                       <p className="font-semibold text-slate-800">{emp.name}</p>
-                      <p className="text-[11px] text-slate-400">ID #{emp.id}</p>
+                      <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                        <Mail className="w-3 h-3" /> {emp.email}
+                      </p>
                     </div>
                   </div>
                 </td>
@@ -222,14 +228,22 @@ export default function EmployeesPage() {
                     {emp.position}
                   </span>
                 </td>
-                <td className="py-3.5 px-4 font-medium text-slate-700">
-                  Rp {emp.hourlyRate.toLocaleString("id-ID")}
+                <td className="py-3.5 px-4 text-xs">
+                  <p className="font-semibold text-slate-700">Rp {emp.hourlyRate.toLocaleString("id-ID")}/hr</p>
+                  <p className="text-slate-400">OT: Rp {emp.overtimeRate.toLocaleString("id-ID")} · {emp.dailyWorkHours}h</p>
                 </td>
-                <td className="py-3.5 px-4 text-slate-600">
-                  Rp {emp.overtimeRate.toLocaleString("id-ID")}
+                <td className="py-3.5 px-4">
+                  {emp.userId ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-600 text-xs font-semibold">
+                      <CheckCircle2 className="w-3 h-3" /> Activated
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-600 text-xs font-semibold">
+                      Pending Activation
+                    </span>
+                  )}
                 </td>
-                <td className="py-3.5 px-4 text-slate-600">{emp.dailyWorkHours} hrs/day</td>
-                <td className="py-3.5 px-5 text-right space-x-2">
+                <td className="py-3.5 px-5 text-right space-x-2 whitespace-nowrap">
                   <button
                     onClick={() => openEditModal(emp)}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-[#4353e8] text-xs font-medium transition"
@@ -247,11 +261,9 @@ export default function EmployeesPage() {
             ))}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={6} className="p-10 text-center space-y-3">
+                <td colSpan={5} className="p-10 text-center space-y-3">
                   <p className="text-xs text-slate-400">
-                    {employees.length === 0
-                      ? "No employees added yet."
-                      : "No employees match your search."}
+                    {employees.length === 0 ? "No employees added yet." : "No employees match your search."}
                   </p>
                   {employees.length === 0 && (
                     <button
@@ -294,15 +306,28 @@ export default function EmployeesPage() {
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1.5">Full Name</label>
-                <input
-                  placeholder="e.g. John Doe"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 focus:outline-none focus:border-[#4353e8]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">Full Name</label>
+                  <input
+                    placeholder="e.g. John Doe"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 focus:outline-none focus:border-[#4353e8]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">Work Email (for Login)</label>
+                  <input
+                    type="email"
+                    placeholder="john@company.com"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 focus:outline-none focus:border-[#4353e8]"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

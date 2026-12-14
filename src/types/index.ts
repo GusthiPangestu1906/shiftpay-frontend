@@ -14,17 +14,21 @@ export interface RoleDefinition {
 
 export interface User {
   id: number;
+  employeeId?: number | null;
   name: string;
   email: string;
   roleId: number;
   role: string;
+  isTotpEnabled?: boolean;
   permissions?: string[];
 }
 
 export interface Employee {
   id: number;
   roleId: number;
+  userId?: number | null;
   name: string;
+  email: string;
   position: string;
   hourlyRate: number;
   overtimeRate: number;

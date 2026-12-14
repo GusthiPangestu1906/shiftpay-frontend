@@ -1,24 +1,36 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Clock, LogIn, LogOut as LogOutIcon, Search, CheckCircle2, Timer, UserPlus } from "lucide-react";
+import { Clock, LogIn, LogOut as LogOutIcon, Search, CheckCircle2, Timer, UserPlus, Lock } from "lucide-react";
 import { attendanceService } from "../services/attendance.service";
+import { authService } from "../services/auth.service";
 import { employeeService } from "../services/employee.service";
 import { AttendanceIllustration, EmployeeAvatar } from "../components/Illustrations";
-import type { Employee, WorkLog } from "../types";
+import type { Employee, User, WorkLog } from "../types";
 
 export default function AttendancePage() {
   const navigate = useNavigate();
+  const [user, setUser] = useState<User | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [logs, setLogs] = useState<WorkLog[]>([]);
   const [selectedId, setSelectedId] = useState<number>(0);
   const [search, setSearch] = useState("");
   const [msg, setMsg] = useState<{ text: string; isError?: boolean } | null>(null);
 
+  const canManageAll = Boolean(user?.permissions?.includes("employees:manage"));
+
   const load = () => {
+    authService.me().then((res) => {
+      setUser(res.user);
+      if (res.user.employeeId && !res.user.permissions?.includes("employees:manage")) {
+        setSelectedId(res.user.employeeId);
+      }
+    }).catch(() => {});
+
     employeeService.list().then((list) => {
       setEmployees(list);
       if (list.length > 0 && selectedId === 0) setSelectedId(list[0].id);
     }).catch(() => {});
+
     attendanceService.list().then(setLogs).catch(() => {});
   };
 
@@ -61,7 +73,7 @@ export default function AttendancePage() {
 
   return (
     <div className="p-6 lg:p-8 space-y-6">
-      {/* Header Banner with Attendance SVG */}
+      {/* Header Banner */}
       <div className="bg-white border border-slate-100 rounded-2xl p-6 shadow-xs flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="space-y-3">
           <div>
@@ -101,22 +113,29 @@ export default function AttendancePage() {
       <div className="bg-white border border-slate-100 rounded-2xl shadow-xs overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              value={selectedId}
-              onChange={(e) => setSelectedId(Number(e.target.value))}
-              disabled={employees.length === 0}
-              className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 min-w-48 focus:outline-none focus:border-[#4353e8] disabled:opacity-50"
-            >
-              {employees.length === 0 ? (
-                <option value={0}>No employees available</option>
-              ) : (
-                employees.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.name} — {e.position}
-                  </option>
-                ))
-              )}
-            </select>
+            {canManageAll ? (
+              <select
+                value={selectedId}
+                onChange={(e) => setSelectedId(Number(e.target.value))}
+                disabled={employees.length === 0}
+                className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 min-w-48 focus:outline-none focus:border-[#4353e8] disabled:opacity-50"
+              >
+                {employees.length === 0 ? (
+                  <option value={0}>No employees available</option>
+                ) : (
+                  employees.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name} — {e.position}
+                    </option>
+                  ))
+                )}
+              </select>
+            ) : (
+              <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#f5f7fc] border border-slate-200 text-xs font-semibold text-slate-700">
+                <Lock className="w-3.5 h-3.5 text-[#4353e8]" />
+                {user?.name || "My Shift"}
+              </div>
+            )}
 
             <button
               disabled={!selectedId}
@@ -208,11 +227,11 @@ export default function AttendancePage() {
               <tr>
                 <td colSpan={7} className="p-10 text-center space-y-3">
                   <p className="text-xs text-slate-400">
-                    {employees.length === 0
+                    {employees.length === 0 && canManageAll
                       ? "Add employees first before recording attendance."
                       : "No attendance logs recorded yet."}
                   </p>
-                  {employees.length === 0 && (
+                  {employees.length === 0 && canManageAll && (
                     <button
                       onClick={() => navigate("/employees")}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4353e8] hover:bg-[#3645cf] text-white text-xs font-semibold transition"
