@@ -84,9 +84,40 @@ export interface FinanceTransaction {
   createdAt: string;
 }
 
+export interface WorkSummary {
+  employeeId: number;
+  periodStart: string;
+  periodEnd: string;
+  completedShifts: number;
+  openShifts: number;
+  regularHours: number;
+  overtimeHours: number;
+  totalTasks?: number;
+  completedTasks?: number;
+}
+
+export type DailyTaskStatus = "Todo" | "In Progress" | "Done";
+
+export interface DailyTask {
+  id: number;
+  employeeId: number;
+  date: string;
+  projectName: string;
+  title: string;
+  status: DailyTaskStatus;
+  createdAt: string;
+}
+
 export interface FinanceStats {
   totalIncome: number;
   totalExpense: number;
   payrollExpense: number;
   balance: number;
+  totalDraftPayroll?: number;
+  totalPaidPayroll?: number;
+  committedPayroll?: number;
+  activeBudgetAmount?: number;
+  activeBudgetTitle?: string;
+  budgetRemaining?: number;
+  budgetUsedPercent?: number;
 }

@@ -1,27 +1,33 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { Banknote, Calculator, CheckCircle2, Printer, Search, UserPlus, Wallet, X } from "lucide-react";
+import { Banknote, Calculator, CheckCircle2, Clock, Printer, RefreshCw, Search, UserPlus, Wallet, X } from "lucide-react";
 import { employeeService } from "../services/employee.service";
 import { payrollService } from "../services/payroll.service";
+import { authService } from "../services/auth.service";
 import { EmployeeAvatar, PayrollIllustration } from "../components/Illustrations";
-import type { Employee, PayrollRecord } from "../types";
+import type { Employee, PayrollRecord, WorkSummary } from "../types";
 
 export default function PayrollPage() {
   const navigate = useNavigate();
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [payrolls, setPayrolls] = useState<PayrollRecord[]>([]);
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [error, setError] = useState("");
 
   const today = new Date().toISOString().slice(0, 10);
   const [selectedId, setSelectedId] = useState<number>(0);
   const [periodStart, setPeriodStart] = useState(today.slice(0, 8) + "01");
   const [periodEnd, setPeriodEnd] = useState(today);
-  const [regularHours, setRegularHours] = useState("160");
-  const [overtimeHours, setOvertimeHours] = useState("8");
+  const [regularHours, setRegularHours] = useState("0");
+  const [overtimeHours, setOvertimeHours] = useState("0");
   const [deductions, setDeductions] = useState("0");
+  const [workSummary, setWorkSummary] = useState<WorkSummary | null>(null);
+  const [syncingHours, setSyncingHours] = useState(false);
 
   const load = () => {
+    authService.me().then((res) => setPermissions(res.user.permissions ?? [])).catch(() => {});
     employeeService.list().then((list) => {
       setEmployees(list);
       if (list.length > 0 && selectedId === 0) setSelectedId(list[0].id);
@@ -29,31 +35,71 @@ export default function PayrollPage() {
     payrollService.list().then(setPayrolls).catch(() => {});
   };
 
+  const canCalculate = permissions.includes("payroll:calculate");
+  const canPay = permissions.includes("payroll:pay");
+
   useEffect(() => { load(); }, []);
+
+  const syncAttendanceHours = useCallback(async (empId: number, start: string, end: string) => {
+    if (!empId || !start || !end) return;
+    setSyncingHours(true);
+    try {
+      const summary = await payrollService.workSummary(empId, start, end);
+      setWorkSummary(summary);
+      setRegularHours(String(summary.regularHours));
+      setOvertimeHours(String(summary.overtimeHours));
+    } catch {
+      setWorkSummary(null);
+    } finally {
+      setSyncingHours(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isModalOpen && selectedId > 0 && periodStart && periodEnd) {
+      syncAttendanceHours(selectedId, periodStart, periodEnd);
+    }
+  }, [isModalOpen, selectedId, periodStart, periodEnd, syncAttendanceHours]);
+
+  function openCalculateModal() {
+    setError("");
+    setDeductions("0");
+    setIsModalOpen(true);
+  }
 
   async function handleCalculate(e: FormEvent) {
     e.preventDefault();
+    setError("");
     const emp = employees.find((x) => x.id === selectedId);
     if (!emp) return;
 
-    await payrollService.calculate({
-      employeeId: emp.id,
-      employeeName: emp.name,
-      periodStart,
-      periodEnd,
-      regularHours: Number(regularHours),
-      overtimeHours: Number(overtimeHours),
-      hourlyRate: emp.hourlyRate,
-      overtimeRate: emp.overtimeRate,
-      deductions: Number(deductions),
-    });
-    setIsModalOpen(false);
-    load();
+    try {
+      await payrollService.calculate({
+        employeeId: emp.id,
+        employeeName: emp.name,
+        periodStart,
+        periodEnd,
+        regularHours: Number(regularHours),
+        overtimeHours: Number(overtimeHours),
+        hourlyRate: emp.hourlyRate,
+        overtimeRate: emp.overtimeRate,
+        deductions: Number(deductions),
+      });
+      setIsModalOpen(false);
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to calculate salary");
+    }
   }
 
   async function handlePay(id: number) {
-    await payrollService.markAsPaid(id);
-    load();
+    setError("");
+    try {
+      await payrollService.markAsPaid(id);
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to mark payroll as paid");
+    }
   }
 
   const selectedEmp = employees.find((e) => e.id === selectedId);
@@ -89,7 +135,7 @@ export default function PayrollPage() {
             </span>
             <h2 className="text-2xl font-bold text-slate-800">Payroll &amp; Payslips</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Calculate employee salaries from work hours and automatically sync payouts to Finance.
+              Auto-sync employee work hours from Attendance and track payouts against your Payroll Budget.
             </p>
           </div>
 
@@ -115,6 +161,12 @@ export default function PayrollPage() {
         <PayrollIllustration className="w-48 h-32 shrink-0" />
       </div>
 
+      {error && !isModalOpen && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-medium">
+          {error}
+        </div>
+      )}
+
       {/* Payroll Directory Table */}
       <div className="bg-white border border-slate-100 rounded-2xl shadow-xs overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -130,14 +182,16 @@ export default function PayrollPage() {
                 className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 focus:outline-none focus:border-[#4353e8]"
               />
             </div>
-            <button
-              disabled={employees.length === 0}
-              onClick={() => setIsModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4353e8] hover:bg-[#3645cf] text-white text-xs font-semibold shadow-xs transition shrink-0 disabled:opacity-40"
-            >
-              <Calculator className="w-4 h-4" />
-              Calculate Salary
-            </button>
+            {canCalculate && (
+              <button
+                disabled={employees.length === 0}
+                onClick={openCalculateModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4353e8] hover:bg-[#3645cf] text-white text-xs font-semibold shadow-xs transition shrink-0 disabled:opacity-40"
+              >
+                <Calculator className="w-4 h-4" />
+                Calculate Salary
+              </button>
+            )}
           </div>
         </div>
 
@@ -184,12 +238,18 @@ export default function PayrollPage() {
                 </td>
                 <td className="py-3.5 px-5 text-right space-x-2">
                   {p.status !== "Paid" && (
-                    <button
-                      onClick={() => handlePay(p.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#eef0fd] hover:bg-[#4353e8] text-[#4353e8] hover:text-white text-xs font-semibold transition"
-                    >
-                      Pay &amp; Sync
-                    </button>
+                    canPay ? (
+                      <button
+                        onClick={() => handlePay(p.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#eef0fd] hover:bg-[#4353e8] text-[#4353e8] hover:text-white text-xs font-semibold transition"
+                      >
+                        Pay &amp; Sync
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-1 rounded-md bg-slate-100 text-slate-500 text-[11px] font-medium">
+                        Awaiting Payment
+                      </span>
+                    )
                   )}
                   <button
                     onClick={() => window.print()}
@@ -218,7 +278,7 @@ export default function PayrollPage() {
                     </button>
                   ) : (
                     <button
-                      onClick={() => setIsModalOpen(true)}
+                      onClick={openCalculateModal}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4353e8] hover:bg-[#3645cf] text-white text-xs font-semibold transition"
                     >
                       <Calculator className="w-4 h-4" />
@@ -251,6 +311,12 @@ export default function PayrollPage() {
             </div>
 
             <form onSubmit={handleCalculate} className="p-6 space-y-4">
+              {error && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-medium">
+                  {error}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5">Employee</label>
                 <select
@@ -289,11 +355,50 @@ export default function PayrollPage() {
                 </div>
               </div>
 
+              {/* Attendance Sync Status */}
+              <div
+                className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                  workSummary && workSummary.completedShifts > 0
+                    ? "bg-emerald-50/70 border-emerald-200 text-emerald-700"
+                    : "bg-slate-50 border-slate-200 text-slate-600"
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <Clock className="w-4 h-4 shrink-0" />
+                  <span>
+                    {syncingHours
+                      ? "Syncing hours from Attendance..."
+                      : workSummary && workSummary.completedShifts > 0
+                      ? `Synced from ${workSummary.completedShifts} completed shift(s)${
+                          (workSummary.totalTasks ?? 0) > 0
+                            ? ` · ${workSummary.completedTasks ?? 0}/${workSummary.totalTasks} daily tasks done`
+                            : ""
+                        }${
+                          workSummary.openShifts > 0 ? ` · ${workSummary.openShifts} active shift not clocked out` : ""
+                        }`
+                      : workSummary && (workSummary.totalTasks ?? 0) > 0
+                      ? `No completed shifts yet (${workSummary.completedTasks ?? 0}/${workSummary.totalTasks} daily tasks logged) — enter hours manually.`
+                      : "No completed attendance shifts in this period — enter hours manually."}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={syncingHours}
+                  onClick={() => syncAttendanceHours(selectedId, periodStart, periodEnd)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-[#4353e8] hover:bg-indigo-50 shrink-0 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3 h-3 ${syncingHours ? "animate-spin" : ""}`} />
+                  Sync
+                </button>
+              </div>
+
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5">Regular Hours</label>
                   <input
                     type="number"
+                    step="0.01"
+                    min="0"
                     required
                     value={regularHours}
                     onChange={(e) => setRegularHours(e.target.value)}
@@ -304,6 +409,8 @@ export default function PayrollPage() {
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5">Overtime Hours</label>
                   <input
                     type="number"
+                    step="0.01"
+                    min="0"
                     required
                     value={overtimeHours}
                     onChange={(e) => setOvertimeHours(e.target.value)}
@@ -314,6 +421,7 @@ export default function PayrollPage() {
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5">Deductions (Rp)</label>
                   <input
                     type="number"
+                    min="0"
                     required
                     value={deductions}
                     onChange={(e) => setDeductions(e.target.value)}
