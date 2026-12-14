@@ -4,6 +4,7 @@ import type { Employee } from "../types";
 export interface EmployeePayload {
   roleId: number;
   name: string;
+  email: string;
   position?: string;
   hourlyRate?: number;
   overtimeRate?: number;
