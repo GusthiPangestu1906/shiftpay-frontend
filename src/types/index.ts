@@ -8,7 +8,21 @@ export interface RoleDefinition {
   maxHourlyRate: number;
   overtimeRate: number;
   dailyWorkHours: number;
+  defaultScheduleId?: number | null;
   isSystem: boolean;
+  createdAt: string;
+}
+
+export interface WorkSchedule {
+  id: number;
+  name: string;
+  workStartTime: string;
+  workEndTime: string;
+  dailyWorkHours: number;
+  breakMinutes: number;
+  gracePeriodMinutes: number;
+  workDays: string;
+  isFlexible: boolean;
   createdAt: string;
 }
 
@@ -33,6 +47,7 @@ export interface Employee {
   hourlyRate: number;
   overtimeRate: number;
   dailyWorkHours: number;
+  customScheduleId?: number | null;
   active: boolean;
   createdAt: string;
 }
@@ -45,6 +60,26 @@ export interface WorkLog {
   clockOut: string | null;
   regularHours: number;
   overtimeHours: number;
+  scheduleName?: string;
+  isLate?: boolean;
+  lateMinutes?: number;
+  isCorrected?: boolean;
+  correctionReason?: string;
+}
+
+export interface AttendanceCorrection {
+  id: number;
+  employeeId: number;
+  workLogId?: number | null;
+  date: string;
+  correctionType: "Missed Clock-In" | "Missed Clock-Out" | "Both";
+  requestedClockIn?: string | null;
+  requestedClockOut?: string | null;
+  reason: string;
+  status: "Pending" | "Approved" | "Rejected";
+  reviewedByUserId?: number | null;
+  reviewNote: string;
+  createdAt: string;
 }
 
 export interface PayrollRecord {
@@ -105,6 +140,9 @@ export interface DailyTask {
   projectName: string;
   title: string;
   status: DailyTaskStatus;
+  createdByUserId?: number;
+  createdByName?: string;
+  createdByRole?: string;
   createdAt: string;
 }
 

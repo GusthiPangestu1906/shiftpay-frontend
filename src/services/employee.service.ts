@@ -9,6 +9,7 @@ export interface EmployeePayload {
   hourlyRate?: number;
   overtimeRate?: number;
   dailyWorkHours?: number;
+  customScheduleId?: number | null;
 }
 
 export const employeeService = {

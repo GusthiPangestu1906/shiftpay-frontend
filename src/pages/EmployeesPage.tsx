@@ -2,12 +2,14 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Pencil, Trash2, Search, UserPlus, Users, Wallet, Clock, CheckCircle2, Mail, X } from "lucide-react";
 import { employeeService } from "../services/employee.service";
 import { roleService } from "../services/role.service";
+import { scheduleService } from "../services/schedule.service";
 import { EmployeeAvatar, TeamPeopleIllustration } from "../components/Illustrations";
-import type { Employee, RoleDefinition } from "../types";
+import type { Employee, RoleDefinition, WorkSchedule } from "../types";
 
 export default function EmployeesPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [roles, setRoles] = useState<RoleDefinition[]>([]);
+  const [schedules, setSchedules] = useState<WorkSchedule[]>([]);
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -20,9 +22,11 @@ export default function EmployeesPage() {
   const [hourlyRate, setHourlyRate] = useState("25000");
   const [overtimeRate, setOvertimeRate] = useState("37500");
   const [dailyWorkHours, setDailyWorkHours] = useState("8");
+  const [customScheduleId, setCustomScheduleId] = useState<string>("");
 
   const load = () => {
     employeeService.list().then(setEmployees).catch(() => {});
+    scheduleService.list().then(setSchedules).catch(() => {});
     roleService.list().then((list) => {
       setRoles(list);
       if (list.length > 0 && roleId === 0) {
@@ -50,6 +54,7 @@ export default function EmployeesPage() {
     setEditingId(null);
     setName("");
     setEmail("");
+    setCustomScheduleId("");
     const defaultRole = roles.find((r) => !r.isSystem) ?? roles[0];
     if (defaultRole) {
       setRoleId(defaultRole.id);
@@ -71,6 +76,7 @@ export default function EmployeesPage() {
     setHourlyRate(String(emp.hourlyRate));
     setOvertimeRate(String(emp.overtimeRate));
     setDailyWorkHours(String(emp.dailyWorkHours));
+    setCustomScheduleId(emp.customScheduleId ? String(emp.customScheduleId) : "");
     setIsModalOpen(true);
   }
 
@@ -102,6 +108,7 @@ export default function EmployeesPage() {
       hourlyRate: rateNum,
       overtimeRate: Number(overtimeRate),
       dailyWorkHours: Number(dailyWorkHours),
+      customScheduleId: customScheduleId ? Number(customScheduleId) : null,
     };
 
     try {
@@ -388,6 +395,29 @@ export default function EmployeesPage() {
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 focus:outline-none focus:border-[#4353e8]"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Work Schedule (Optional Override)
+                </label>
+                <select
+                  value={customScheduleId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCustomScheduleId(val);
+                    const s = schedules.find((x) => x.id === Number(val));
+                    if (s) setDailyWorkHours(String(s.dailyWorkHours));
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 focus:outline-none focus:border-[#4353e8]"
+                >
+                  <option value="">Inherit from Master Role</option>
+                  {schedules.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.workStartTime}–{s.workEndTime} · {s.dailyWorkHours}h)
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {activeRole && (

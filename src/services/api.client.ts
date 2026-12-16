@@ -11,7 +11,7 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
   const res = await fetch(`${API_BASE_URL}${endpoint}`, { ...options, headers });
   if (res.status === 401) {
     localStorage.removeItem("authToken");
-    window.location.href = "/login";
+    window.dispatchEvent(new CustomEvent("auth:unauthorized"));
     throw new Error("Session expired. Please login again.");
   }
   if (!res.ok) {
