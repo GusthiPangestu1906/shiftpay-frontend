@@ -10,6 +10,7 @@ export interface RolePayload {
   maxHourlyRate: number;
   overtimeRate: number;
   dailyWorkHours: number;
+  defaultScheduleId?: number | null;
 }
 
 export const roleService = {
